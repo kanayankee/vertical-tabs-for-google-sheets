@@ -1,0 +1,306 @@
+/*
+ * Vertical Tabs for Google Sheets - styles.css
+ *
+ * シートタブバー (<div role="navigation" aria-label="シートタブバー">) を画面左に縦に並べる。
+ *
+ * ■ 方針
+ *   - 色・フォント・選択中タブの見た目は Sheets のものをそのまま使う。
+ *     変えるのは配置 (横 → 縦) と、縦並びで使いやすくするための最小限の見た目だけ。
+ *   - すべてのルールは html.gss-vertical の下でだけ効く。
+ *     このクラスは content.js がタブバーを見つけた時点で付ける。
+ *   - Sheets は幅・位置などを style 属性に直接書き込むので、
+ *     それを上書きするところは !important を付けている。
+ *
+ * ■ content.js と共有する CSS 変数
+ *   --gss-width : サイドバーの幅。つまみのドラッグで content.js が変える
+ *   --gss-top   : サイドバーの上端 (ツールバーの下端)。content.js が測って入れる
+ *
+ * ■ 元の構造 (簡略)
+ *   div[role=navigation]
+ *     table#grid-bottom-bar
+ *       tbody
+ *         tr#waffle-disclaimer-bar           … 株価の注意書き (普段は非表示)
+ *         tr
+ *           td (空白)
+ *           td > .docs-sheet-button-bar      … 追加・すべてのシート ボタン
+ *           td.docs-sheet-outer-container    … タブの一覧
+ *             .docs-sheet-container > .docs-sheet-container-bar > .docs-sheet-tab × n
+ *           td.docs-sheet-button-bar-container … 左右スクロールボタン
+ *           td.docs-sheet-status-container-avs … 合計欄
+ */
+
+:root {
+  --gss-width: 200px;
+  --gss-top: 0px;
+}
+
+/* =====================================================================
+ * サイドバーの配置
+ * ===================================================================== */
+
+/* スプレッドシート本体をサイドバーの幅だけ右へずらす
+   (グリッドの幅を狭める側は content.js が担当) */
+.gss-vertical #docs-editor-container {
+  margin-left: var(--gss-width) !important;
+}
+
+/* タブバー全体を、ツールバーの下から画面の下まで左端に固定する */
+.gss-vertical [role="navigation"]:has(> #grid-bottom-bar) {
+  position: fixed;
+  left: 0;
+  top: var(--gss-top);
+  bottom: 0;
+  width: var(--gss-width);
+  z-index: 100;
+  background: #f9fbfd;
+  border-right: 1px solid #dadce0;
+  box-sizing: border-box;
+}
+
+/* =====================================================================
+ * table を縦のフレックスに組み替える
+ * ===================================================================== */
+
+/* table 自体。Sheets が style で入れる width / padding-right を打ち消す
+   (padding-right が残るとタブ一覧が幅いっぱいにならない) */
+.gss-vertical #grid-bottom-bar {
+  position: static !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column;
+}
+
+/* tbody は箱として扱わず、中の tr を直接 table のフレックスに並べる */
+.gss-vertical #grid-bottom-bar > tbody {
+  display: contents;
+}
+
+/* 本体の行: 中の td を縦に積む。残りの高さをすべて使う */
+.gss-vertical #grid-bottom-bar > tbody > tr:not(#waffle-disclaimer-bar) {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0; /* これが無いと中身の高さに引っ張られてスクロールできない */
+}
+
+/* td はセルではなく普通のブロックにする。Sheets が style で入れる幅は無視 */
+.gss-vertical #grid-bottom-bar > tbody > tr > td {
+  display: block !important;
+  width: auto !important;
+}
+
+/* 縦並びでは不要なもの: 左端の空白セル、左右スクロールボタン、端のぼかし */
+.gss-vertical #grid-bottom-bar > tbody > tr > td:first-child,
+.gss-vertical #grid-bottom-bar .docs-sheet-button-bar-container,
+.gss-vertical #grid-bottom-bar .docs-sheet-fade {
+  display: none !important;
+}
+
+/* 「シートを追加」「すべてのシート」ボタンは一番上に横並び */
+.gss-vertical #grid-bottom-bar .docs-sheet-button-bar {
+  display: flex !important;
+  padding: 4px;
+}
+
+/* =====================================================================
+ * タブの一覧
+ * ===================================================================== */
+
+/* 一覧の欄: 残りの高さを使い、はみ出したら縦スクロール。
+   Sheets が style で入れる幅 (例: width: 1505px) を打ち消して幅いっぱいにする。
+   position: relative は並び替え時の位置計算の基準用 */
+.gss-vertical #grid-bottom-bar .docs-sheet-outer-container {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100% !important;
+  max-width: none !important;
+  align-self: stretch;
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  /* スクロールバーは隠す (Firefox 用。Chrome 用は下の ::-webkit-scrollbar)。
+     ホイールやドラッグ中の自動スクロールはそのまま使える */
+  scrollbar-width: none !important;
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-outer-container::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* 一覧の中の入れ物: 1 行分の高さで切ってはみ出しを隠す指定をやめ、幅いっぱいに */
+.gss-vertical #grid-bottom-bar .docs-sheet-outer-container > .goog-inline-block,
+.gss-vertical #grid-bottom-bar .docs-sheet-container {
+  display: block !important;
+  width: 100% !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+/* タブを並べている列: 横並び → 縦並び。
+   Sheets は横スクロールのために幅・left・transform を書き込むので打ち消す */
+.gss-vertical #grid-bottom-bar .docs-sheet-container-bar {
+  display: flex !important;
+  flex-direction: column;
+  width: 100% !important;
+  overflow: visible !important;
+  left: 0 !important;
+  margin-left: 0 !important;
+  transform: none !important;
+}
+
+/* =====================================================================
+ * タブ 1 枚ずつ
+ * ===================================================================== */
+
+/* 幅いっぱい・高さ 40px (狭いと見づらいので元より高め) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab {
+  display: flex !important;
+  width: 100% !important;
+  height: 40px !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+}
+
+/* タブの中の入れ物も横いっぱいに伸ばし、中身を縦方向の中央にそろえる */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-outer-box,
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-inner-box,
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption {
+  display: flex !important;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* シート名: 行の幅いっぱいに伸ばし、長い名前は「…」で省略 */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-name {
+  /* 名前の要素を幅いっぱいに伸ばして、ダブルクリック (名前変更) の判定を広げる */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: none !important;
+}
+
+/* シートの色: 元はタブの下の帯。名前の左に箇条書きの塗り丸として出す。
+   色は Sheets が style で入れるものをそのまま使うので、無色なら透明のまま
+   (透明でも場所は取るので、色の有無で名前の左端がずれない) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption > * {
+  order: 1; /* 名前・アイコンなどは丸の後ろ */
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-color {
+  order: 0 !important; /* 丸を先頭へ */
+  position: static !important;
+  flex: 0 0 auto;
+  width: 10px !important;
+  height: 10px !important;
+  min-width: 10px;
+  margin: 0 8px 0 0 !important;
+  border-radius: 50% !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  transform: none !important;
+}
+
+/* シート同士の区切り線 (目立たない程度の薄さ)。一番上のシートの上には引かない */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab + .docs-sheet-tab {
+  border-top: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+
+/* =====================================================================
+ * 合計欄
+ * ===================================================================== */
+
+/* セルを範囲選択したときの「合計: 123」などは、サイドバーの一番下に置く */
+.gss-vertical #grid-bottom-bar .docs-sheet-status-container-avs,
+.gss-vertical #grid-bottom-bar .docs-sheet-status-container {
+  flex: 0 0 auto;
+  border-top: 1px solid #dadce0;
+  overflow: hidden;
+}
+
+/* =====================================================================
+ * 幅を変えるつまみ (content.js の addResizer が作る .gss-resizer)
+ * ===================================================================== */
+
+/* サイドバーの右端にかぶせる細い帯。境界線をまたぐように 3px はみ出させる */
+.gss-vertical .gss-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 101;
+}
+
+/* マウスを乗せたとき・ドラッグ中は青く光らせる */
+.gss-vertical .gss-resizer:hover,
+.gss-resizing .gss-resizer {
+  background: #1a73e8;
+}
+
+/* ドラッグ中はどこにマウスがあってもカーソルを ↔ にし、文字の選択を止める */
+.gss-resizing,
+.gss-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* =====================================================================
+ * 並び替え (content.js の addReorder / moveTab)
+ * ===================================================================== */
+
+/* ドロップ先を示す青線。content.js が画面上の位置を計算して top / left / width を入れる。
+   線の上をマウスが通ってもドラッグの邪魔をしないよう、マウスには反応させない */
+.gss-drop-line {
+  position: fixed;
+  height: 3px;
+  background: #1a73e8;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 10000;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8); /* 色付きのシートの上でも見えるように */
+}
+
+/* 両端に丸をつけて、境目を見つけやすく */
+.gss-drop-line::before,
+.gss-drop-line::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #1a73e8;
+}
+.gss-drop-line::before { left: -4px; }
+.gss-drop-line::after { right: -4px; }
+
+/* 掴んでいるシートは半透明に */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab.gss-dragging {
+  opacity: 0.5;
+}
+
+/* ドラッグ中はカーソルを「つかむ」にし、文字の選択を止める */
+.gss-dragging-tab,
+.gss-dragging-tab * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* ドラッグ中はタブにホバーの反応をさせない (通り過ぎたシートの色が変わらないように)。
+   ドロップ先は座標で計算しているので、反応しなくても並び替えには影響しない */
+.gss-dragging-tab #grid-bottom-bar .docs-sheet-tab {
+  pointer-events: none !important;
+}
+
+/* 自動で並び替えている間は、メニューを何度も開閉するのでちらつく。見えなくする */
+.gss-moving .goog-menu {
+  opacity: 0 !important;
+}

@@ -1,0 +1,5 @@
+{
+  "appName": { "message": "Vertical Tabs for Google Sheets" },
+  "appShortName": { "message": "Vertical Tabs" },
+  "appDesc": { "message": "Stack your Google Sheets tabs vertically in a resizable sidebar. Drag to reorder, see tab colors at a glance." }
+}

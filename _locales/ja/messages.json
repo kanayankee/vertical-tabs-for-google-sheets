@@ -1,0 +1,5 @@
+{
+  "appName": { "message": "Vertical Tabs for Google Sheets" },
+  "appShortName": { "message": "Vertical Tabs" },
+  "appDesc": { "message": "Google スプレッドシートのシートタブを左側に縦に並べます。ドラッグで並び替え、幅も自由に調整できます。" }
+}
