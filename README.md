@@ -35,7 +35,7 @@ Repository: https://github.com/kanayankee/vertical-tabs-for-google-sheets
 
 - `styles.css` restyles the existing Sheets tab bar (`<div role="navigation">`) into a fixed sidebar. Sheets' own colors and fonts are kept.
 - `content.js` runs in the page's main world at `document_start` so that Sheets lays out the grid to fit next to the sidebar (it reports the window as narrower by the sidebar width).
-- Reordering uses the sheet's own "Move left / Move right" menu items, so undo and collaboration behave exactly as in Sheets.
+- Reordering uses the sheet's own "Move left / Move right" menu items, so changes sync to collaborators as usual. Right after a reorder, a single Undo (⌘Z / Ctrl+Z) reverts the whole move, and Redo restores it.
 
 Because this relies on Google Sheets' internal DOM, a Sheets update may break parts of it. Issues and PRs are welcome.
 

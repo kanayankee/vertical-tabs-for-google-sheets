@@ -188,6 +188,7 @@
     // --- 2. 幅のつまみ / 3. 並び替え (+ 4. メニュー) ---
     addResizer(bar.parentElement); // parentElement = role="navigation" の div
     addReorder(bar);
+    addUndoGrouping();
 
     // 上のツールバーは幅の見せかけの対象外にする
     watchFullWidth();
@@ -262,7 +263,9 @@
   //   - 離したら、シートの右クリックメニューの「左に移動 / 右に移動」を
   //     目的の位置に着くまで 1 回ずつ押す
   // Sheets の内部 API を触らず、ユーザーができる操作だけで並び替えるので、
-  // 元に戻す (⌘Z) や共同編集者への反映も Sheets の通常どおりに動く。
+  // 共同編集者への反映も Sheets の通常どおりに動く。
+  // 1 段ずつの移動の積み重ねなので取り消し履歴も段数分積まれるが、
+  // 直後の ⌘Z は「3'.」の仕組みで段数分まとめて戻す。
 
   /**
    * メニュー項目の名前 (日本語 UI / 英語 UI)。
@@ -357,6 +360,7 @@
     moving = true;
     // 移動中はメニューの開閉がちらつくので、styles.css でメニューを透明にする
     document.documentElement.classList.add("gss-moving");
+    let steps = 0; // 実際に動かせた回数 (= 取り消し履歴に積まれた数)
     try {
       // 動かすと Sheets がタブの DOM を作り直すことがあるので、要素ではなく名前で追いかける
       const name = tab.querySelector(".docs-sheet-tab-name")?.textContent;
@@ -369,11 +373,110 @@
         const from = visibleTabs(bar).indexOf(t);
         if (from === to) break;
         if (!(await moveOnce(t, to < from ? -1 : 1))) break;
+        steps++;
       }
     } finally {
       moving = false;
       document.documentElement.classList.remove("gss-moving");
+      // 2 段以上動かしたときだけ、⌘Z でまとめて戻せるように覚える
+      undoGroup = steps > 1 ? { undo: steps, redo: 0 } : null;
     }
+  }
+
+  // =====================================================================
+  // 3'. 並び替えを ⌘Z 1 回で戻す
+  // =====================================================================
+  //
+  // 並び替えは「1 段の移動」の積み重ねなので、Sheets の取り消し履歴にも段数分が積まれる。
+  // 履歴そのものはまとめられないので、並び替えの直後に ⌘Z (または ↶ ボタン) が押されたら、
+  // Sheets 自身の 1 回に続けて、残りの段数分だけ ↶ ボタンを押して一気に戻す。
+  // やり直し (⌘⇧Z / ⌘Y / ↷ ボタン) も同じように段数分まとめて行う。
+  //
+  // 並び替えの後に別の操作 (入力・クリックなど) をしたら、まとめるのはやめる。
+  // そうしないと、その操作まで巻き込んで戻してしまうため。
+
+  /**
+   * 直前の並び替えの段数。null ならまとめる対象なし。
+   * undo: まとめて取り消せる段数 / redo: まとめてやり直せる段数
+   */
+  let undoGroup = null;
+  /** まとめて取り消し/やり直しを実行中なら true (その間の自分のクリックを無視するため) */
+  let replaying = false;
+
+  /** ツールバーの ↶ / ↷ ボタンを探す (id が無い場合は表示名で探す) */
+  function toolbarButton(kind) {
+    const byId = document.getElementById(kind === "undo" ? "undoButton" : "redoButton");
+    if (byId) return byId;
+    const re = kind === "undo" ? /^(Undo|元に戻す)/ : /^(Redo|やり直す|やり直し)/;
+    return [...document.querySelectorAll("#docs-toolbar [aria-label], #docs-toolbar [data-tooltip]")]
+      .find((el) => re.test(el.getAttribute("aria-label") || el.getAttribute("data-tooltip") || ""));
+  }
+
+  /**
+   * ユーザーが 1 回 取り消し/やり直し をした直後に呼ぶ。残りの (n - 1) 回をボタンで行う。
+   * @param {"undo"|"redo"} kind
+   */
+  async function replayRest(kind) {
+    const g = undoGroup;
+    const n = g ? g[kind] : 0;
+    if (n < 2) return;
+    const btn = toolbarButton(kind);
+    if (!btn) return;
+    replaying = true;
+    try {
+      await sleep(150); // Sheets 自身の 1 回目が終わるのを待つ
+      for (let i = 1; i < n; i++) {
+        clickEl(btn);
+        await sleep(120);
+      }
+    } finally {
+      replaying = false;
+    }
+    // 取り消したら次はやり直しを、やり直したら次は取り消しをまとめられるようにする
+    undoGroup = kind === "undo" ? { undo: 0, redo: n } : { undo: n, redo: 0 };
+  }
+
+  /** キー操作を見て、取り消し/やり直しならまとめて実行、それ以外ならまとめるのをやめる */
+  function onKeyDown(e) {
+    if (!undoGroup || replaying) return;
+    if (["Meta", "Control", "Shift", "Alt"].includes(e.key)) return; // 修飾キー単体は無視
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === "z" && !e.shiftKey) replayRest("undo");
+    else if (mod && ((key === "z" && e.shiftKey) || key === "y")) replayRest("redo");
+    else undoGroup = null; // 別の操作をした
+  }
+
+  /** マウス操作を見て、↶ / ↷ ボタンならまとめて実行、それ以外ならまとめるのをやめる */
+  function onMouseDown(e) {
+    if (!undoGroup || replaying || !e.isTrusted) return;
+    const u = toolbarButton("undo"), r = toolbarButton("redo");
+    if (u && u.contains(e.target)) replayRest("undo");
+    else if (r && r.contains(e.target)) replayRest("redo");
+    else undoGroup = null;
+  }
+
+  /**
+   * キーとマウスの見張りを付ける。
+   * Sheets のキー入力は、ページ内の見えない iframe (.docs-texteventtarget-iframe) が
+   * 受け取るので、ページ本体に加えてその iframe にも付ける。
+   */
+  function addUndoGrouping() {
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("mousedown", onMouseDown, true);
+    const hook = () => {
+      for (const f of document.querySelectorAll("iframe.docs-texteventtarget-iframe")) {
+        try {
+          const w = f.contentWindow;
+          if (!w || w.__gssHooked) continue;
+          w.__gssHooked = true;
+          w.addEventListener("keydown", onKeyDown, true);
+        } catch (_) {} // 別オリジンなら触れない
+      }
+    };
+    hook();
+    // iframe は後から作られたり作り直されたりするので、見張って付け直す
+    new MutationObserver(hook).observe(document.body, { childList: true, subtree: true });
   }
 
   // =====================================================================
@@ -481,6 +584,16 @@
     };
     bar.addEventListener("contextmenu", handler, true);
     bar.addEventListener("click", handler, true);
+
+    // メニューを開いたままシート一覧をスクロールすると、Sheets がメニューを
+    // タブに付いていこうと動かし、こちらの位置合わせとぶつかって表示が崩れる。
+    // 一覧がスクロールされたら、開いているメニューは閉じる (よくある UI の動き)。
+    const list = bar.querySelector(".docs-sheet-outer-container");
+    if (list) {
+      list.addEventListener("scroll", () => {
+        if (!moving && openMenu()) closeMenu();
+      }, { passive: true });
+    }
   }
 
   // =====================================================================

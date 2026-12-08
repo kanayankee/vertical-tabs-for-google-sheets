@@ -27,7 +27,7 @@ FEATURES
 • Tab colors at a glance — each sheet's color shown as a dot next to its name
 • Smarter sheet menu — opens right beside the tab, with "Move up / Move down"
 • Rename faster — double-click anywhere on a row
-• Works the way Sheets does — multi-select with Shift / Ctrl / ⌘, undo, and real-time collaboration all behave as usual
+• Works the way Sheets does — multi-select with Shift / Ctrl / ⌘ and real-time collaboration behave as usual
 • Keeps the native look — uses Google Sheets' own colors and fonts
 
 PRIVACY
