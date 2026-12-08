@@ -39,6 +39,10 @@ Repository: https://github.com/kanayankee/vertical-tabs-for-google-sheets
 
 Because this relies on Google Sheets' internal DOM, a Sheets update may break parts of it. Issues and PRs are welcome.
 
+## Privacy
+
+This extension requests no permissions, collects no data, and makes no network requests. It only runs on `docs.google.com/spreadsheets/*` and changes the page layout locally in your browser. The sidebar width is stored in the page's `localStorage` and never leaves your device.
+
 ## Development
 
 ```text
