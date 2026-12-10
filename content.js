@@ -46,6 +46,14 @@
     if (v >= MIN && v <= MAX) WIDTH = v;
   } catch (_) {}
 
+  /** 縦配置が有効か。ボタンで切り替えられ、localStorage に保存される */
+  const ON_KEY = "gss-on";
+  let ON = true;
+  try { ON = localStorage.getItem(ON_KEY) !== "0"; } catch (_) {}
+
+  /** いまグリッドから引くべきサイドバーの幅。縦配置がオフなら 0 */
+  const sideWidth = () => (ON ? WIDTH : 0);
+
   /** 幅を CSS 変数 --gss-width に反映する (styles.css がこれを参照する) */
   function applyWidth() {
     document.documentElement.style.setProperty("--gss-width", WIDTH + "px");
@@ -70,7 +78,7 @@
       const w = cwDesc.get.call(this);
       // ページ全体の幅を聞かれたときだけ減らす。普通の要素はそのまま
       return this === document.documentElement || this === document.body
-        ? Math.max(0, w - WIDTH)
+        ? Math.max(0, w - sideWidth())
         : w;
     },
   });
@@ -79,7 +87,7 @@
   if (iwDesc && iwDesc.get) {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
-      get: () => Math.max(0, iwDesc.get.call(window) - WIDTH),
+      get: () => Math.max(0, iwDesc.get.call(window) - sideWidth()),
     });
   }
 
@@ -90,7 +98,7 @@
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
     configurable: true,
     get() {
-      return this.id === BAR_ID ? 0 : ohDesc.get.call(this);
+      return ON && this.id === BAR_ID ? 0 : ohDesc.get.call(this);
     },
   });
 
@@ -105,7 +113,7 @@
     const w = el.style.width;
     // 自分で書いた値なら何もしない (書き換え → 監視 → 書き換え… の無限ループ防止)
     if (!w.endsWith("px") || el.dataset.gssWidth === w) return;
-    const full = parseFloat(w) + WIDTH + "px";
+    const full = parseFloat(w) + sideWidth() + "px";
     el.dataset.gssWidth = full;
     el.style.width = full;
   }
@@ -125,6 +133,162 @@
   }
 
   // =====================================================================
+  // 明るい色の欄の見分け (ふち取り用)
+  // =====================================================================
+  //
+  // 黄色や白のようなとても明るい色は、白に近いサイドバーの背景に溶けて見えにくい。
+  // そこで、とても明るい色の欄にだけ data-gss-light を付け、styles.css が薄いふち取りを出す。
+  // 色の欄の色は Sheets が style に rgb(...) で入れているので、そこから明るさを測る。
+
+  /** この明るさ (0〜1、白が 1) より明るい色にだけ、ふち取りを付ける。
+   *  黄 0.93 と 白 1.0 は付き、水色 0.79 / 黄緑 0.72 / オレンジ 0.44 / 赤 0.21 は付かない。
+   *  (ほかの色にも付けたいときは、この数字を下げる。水色まで付けるなら 0.75) */
+  const LIGHT_THRESHOLD = 0.85;
+
+  /** "rgb(r, g, b)" の相対輝度 (WCAG の式)。色として読めなければ null (色なし・透明など) */
+  function luminanceOf(color) {
+    const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(color || "");
+    if (!m) return null;
+    const [r, g, b] = [m[1], m[2], m[3]].map((v) => {
+      const c = Number(v) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  /** すべての色の欄を調べて、明るいものに data-gss-light を付け外しする */
+  function markLightChips(bar) {
+    for (const chip of bar.querySelectorAll(".docs-sheet-tab-color")) {
+      const L = luminanceOf(chip.style.backgroundColor);
+      const light = L !== null && L > LIGHT_THRESHOLD;
+      if (light !== chip.hasAttribute("data-gss-light")) {
+        if (light) chip.setAttribute("data-gss-light", "");
+        else chip.removeAttribute("data-gss-light");
+      }
+    }
+  }
+
+  /**
+   * 色の欄の変化を見張る (シートの色を変えたとき、シートが増えたときなど)。
+   * 変化は短い間に何度も起きるので、まとめて 1 フレームに 1 回だけ調べる。
+   * 付け外しするのは data- 属性なので、style だけを見ているこの見張りは自分では反応しない。
+   */
+  function watchChipColors(bar) {
+    let queued = false;
+    const run = () => {
+      queued = false;
+      markLightChips(bar);
+    };
+    markLightChips(bar);
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(run);
+    }).observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
+  }
+
+  // =====================================================================
+  // 縦配置 / 元の配置 の切り替えボタン
+  // =====================================================================
+  //
+  // 「シートを追加」「すべてのシート」ボタンの並びに、切り替えボタンを 1 つ足す。
+  // オン (縦配置) のときは「元の位置に戻す」、オフのときは「縦配置にする」ボタンになる。
+  // オフにすると、styles.css が効かなくなり、幅・高さの見せかけもやめるので、
+  // Sheets 本来のタブバーに戻る (resize を送って Sheets にレイアウトをやり直させる)。
+
+  const JA_UI = (document.documentElement.lang || navigator.language || "").startsWith("ja");
+  const LABEL_ON = JA_UI ? "元の位置に戻す" : "Restore original tab bar";
+  const LABEL_OFF = JA_UI ? "縦配置にする" : "Stack tabs vertically";
+
+  // 20x20 のアイコン。縦配置のときは「横並びに戻す」絵、元の配置のときは「縦に並べる」絵
+  const ICON_TO_HORIZONTAL = [[2, 7, 4.5, 6], [7.75, 7, 4.5, 6], [13.5, 7, 4.5, 6]];
+  const ICON_TO_VERTICAL = [[7, 2, 6, 4.5], [7, 7.75, 6, 4.5], [7, 13.5, 6, 4.5]];
+
+  /**
+   * アイコンの SVG を DOM の部品として組み立てる。
+   * innerHTML は使わない: Google のページは Trusted Types (文字列から HTML を作るのを禁止する
+   * 仕組み) を有効にしていて、innerHTML に文字列を入れると例外になるため。
+   * @param {number[][]} rects 角丸の四角 [x, y, 幅, 高さ] のリスト
+   */
+  function svgIcon(rects) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "20");
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [x, y, w, h] of rects) {
+      const r = document.createElementNS(NS, "rect");
+      r.setAttribute("x", x); r.setAttribute("y", y);
+      r.setAttribute("width", w); r.setAttribute("height", h);
+      r.setAttribute("rx", "1");
+      svg.appendChild(r);
+    }
+    return svg;
+  }
+
+  /**
+   * ボタンの見た目 (アイコン・説明) を、いまの状態に合わせる。
+   * 中身は、隣の「シートを追加」ボタンと同じ入れ物の作りにする
+   * (outer-box > inner-box > docs-icon)。そうすると、大きさ・余白・ホバーが
+   * Sheets 本来のものになり、元の配置でもレイアウトが崩れない。
+   */
+  function updateToggleButton(btn) {
+    const label = ON ? LABEL_ON : LABEL_OFF;
+    btn.setAttribute("data-tooltip", label);
+    btn.setAttribute("aria-label", label);
+
+    const div = (cls) => {
+      const d = document.createElement("div");
+      d.className = cls;
+      return d;
+    };
+    const outer = div("goog-inline-block docs-sheet-button-outer-box");
+    const inner = div("docs-material goog-inline-block docs-sheet-button-inner-box");
+    const icon = div("docs-icon goog-inline-block");
+    const box = div("gss-toggle-icon");
+    box.appendChild(svgIcon(ON ? ICON_TO_HORIZONTAL : ICON_TO_VERTICAL));
+    icon.appendChild(box);
+    inner.appendChild(icon);
+    outer.appendChild(inner);
+    btn.replaceChildren(outer);
+  }
+
+  /** 縦配置のオン/オフを切り替える */
+  function setOn(on) {
+    ON = on;
+    try { localStorage.setItem(ON_KEY, on ? "1" : "0"); } catch (_) {}
+    document.documentElement.classList.toggle("gss-vertical", on);
+    document.documentElement.classList.remove("gss-dragging-tab", "gss-resizing");
+    closeMenu();
+    const btn = document.querySelector(".gss-toggle-button");
+    if (btn) updateToggleButton(btn);
+    // 幅の見せかけが変わったので、Sheets にグリッドとツールバーを作り直させる
+    window.dispatchEvent(new Event("resize"));
+    scrollActiveIntoView();
+  }
+
+  /** ボタンが無ければ作って、ボタンの並びの最後に足す (Sheets が作り直したときのために何度でも呼べる) */
+  function ensureToggleButton() {
+    if (document.querySelector(".gss-toggle-button")) return;
+    // 「シートを追加」ボタンのある、ボタンの並び
+    const addBtn = document.querySelector(`#${BAR_ID} .docs-sheet-add-button`);
+    const row = addBtn && addBtn.parentElement;
+    if (!row) return;
+    const btn = document.createElement("div");
+    btn.className = "docs-sheet-button goog-inline-block gss-toggle-button";
+    btn.setAttribute("role", "button");
+    btn.setAttribute("tabindex", "0");
+    updateToggleButton(btn);
+    btn.addEventListener("click", () => setOn(!ON));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOn(!ON); }
+    });
+    row.appendChild(btn);
+  }
+
+  // =====================================================================
   // サイドバーの位置合わせ・スクロール
   // =====================================================================
 
@@ -134,12 +298,16 @@
    * 値は CSS 変数 --gss-top に入れ、styles.css が top に使う。
    */
   function syncTop() {
-    // 後から現れるバーもあるので、ここでも監視の取り付けを試す (付け済みなら何もしない)
-    watchFullWidth();
+    // 一番大事な、サイドバーの上端を先に決める (後の処理が失敗しても、ヘッダーに重ならないように)
     const ed = document.getElementById("docs-editor-container");
-    if (!ed) return;
-    const top = Math.max(0, ed.getBoundingClientRect().top);
-    document.documentElement.style.setProperty("--gss-top", top + "px");
+    if (ed) {
+      const top = Math.max(0, ed.getBoundingClientRect().top);
+      document.documentElement.style.setProperty("--gss-top", top + "px");
+    }
+    // 付けたし機能の失敗で、レイアウト全体を巻き込まない。
+    // 後から現れるバーもあるので、ここでも監視の取り付けを試す (付け済みなら何もしない)
+    try { watchFullWidth(); } catch (e) { console.warn("[Vertical Tabs] watchFullWidth", e); }
+    try { ensureToggleButton(); } catch (e) { console.warn("[Vertical Tabs] toggle button", e); }
   }
 
   /**
@@ -169,13 +337,13 @@
     if (!bar || !ed) return false;
 
     // styles.css の縦並びのスタイルは、このクラスが付いて初めて効く
-    document.documentElement.classList.add("gss-vertical");
+    if (ON) document.documentElement.classList.add("gss-vertical");
 
     // --- 5. 名前変更のダブルクリック判定を行の幅まで広げる ---
     // CSS でシート名を行いっぱいに伸ばしているが、色の丸や左右の余白は名前の外になる。
     // そこをダブルクリックしたときは、シート名をダブルクリックしたことにして送り直す。
     bar.addEventListener("dblclick", (e) => {
-      if (!e.isTrusted) return; // 自分で送り直したイベントは無視 (無限ループ防止)
+      if (!ON || !e.isTrusted) return; // オフのときと、自分で送り直したイベントは無視 (無限ループ防止)
       const tab = e.target.closest(".docs-sheet-tab");
       const name = tab && tab.querySelector(".docs-sheet-tab-name");
       // 名前そのものや ▼ (メニュー) の上なら、Sheets の標準動作に任せる
@@ -189,6 +357,7 @@
     addResizer(bar.parentElement); // parentElement = role="navigation" の div
     addReorder(bar);
     addUndoGrouping();
+    watchChipColors(bar);
 
     // 上のツールバーは幅の見せかけの対象外にする
     watchFullWidth();
@@ -575,7 +744,7 @@
     const handler = (e) => {
       // 並び替え中に自分で開くメニューは動かさない。
       // isTrusted は見ない: タブのクリックは並び替え処理が送り直したもの (isTrusted=false) なので
-      if (moving) return;
+      if (moving || !ON) return;
       const tab = e.target.closest(".docs-sheet-tab");
       if (!tab) return;
       if (e.type === "contextmenu" || e.target.closest(".docs-sheet-tab-dropdown") || tab.classList.contains("docs-sheet-active-tab")) {
@@ -646,7 +815,7 @@
     // --- mousedown: ドラッグ候補として覚える (capture で Sheets より先に受け取る) ---
     bar.addEventListener("mousedown", (e) => {
       // 自分で送り直したイベント・左ボタン以外・自動並び替え中は関与しない
-      if (!e.isTrusted || e.button !== 0 || moving) return;
+      if (!ON || !e.isTrusted || e.button !== 0 || moving) return;
 
       // Shift / Ctrl / ⌘ / Option 付きのクリック (複数選択など) は Sheets にそのまま任せる
       if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;

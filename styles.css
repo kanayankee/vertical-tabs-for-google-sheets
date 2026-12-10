@@ -186,25 +186,161 @@
   max-width: none !important;
 }
 
-/* シートの色: 元はタブの下の帯。名前の左に箇条書きの塗り丸として出す。
-   色は Sheets が style で入れるものをそのまま使うので、無色なら透明のまま
-   (透明でも場所は取るので、色の有無で名前の左端がずれない) */
+/* シートの色の欄 (名前の左): どのシートも同じ大きさ (20px 四角) の枠にして、名前の左端をそろえる。
+   枠の中の絵は、シートの種類で変える:
+     ふつうのシート … 色の丸 (箇条書きの点)
+     フォームのシート … 色のフォームアイコン
+     保護されたシート … 色の鍵アイコン
+     フォームで保護  … 色のフォームアイコンに、小さな鍵を添えたもの
+   色は Sheets が欄に入れている背景色をそのまま使い、絵の形は mask (切り抜き) で作る。
+   だから、シートの色がそのままアイコンの色になる。
+   色なし (透明) のシートは、丸なら透明のまま。フォームも鍵も灰色で描く。
+   黄色・水色・黄緑のような明るい色は、白に近い背景ではほとんど見えないので、
+   欄に薄い黒のふち取り (drop-shadow) を付けて見やすくする。暗い色にはほぼ影響しない。
+   種類の見分け方: Sheets はフォーム・鍵のアイコンを style="display: none" で出し入れしていて、
+   出ているときは none が付かない (style 自体が無いこともある)。*/
 .gss-vertical #grid-bottom-bar .docs-sheet-tab-caption > * {
-  order: 1; /* 名前・アイコンなどは丸の後ろ */
+  order: 1; /* 名前・アイコンなどは色の欄の後ろ */
 }
 .gss-vertical #grid-bottom-bar .docs-sheet-tab-color {
-  order: 0 !important; /* 丸を先頭へ */
-  position: static !important;
+  order: 0 !important; /* 色の欄を先頭へ */
+  /* 欄は「中身が 0x0 + 余白 10px」で 20x20 の場所だけ取り、欄自身の背景は塗らせない
+     (色は inline の background に入っていて、それを下の ::after が受け継いで、形を切り抜いて描く) */
+  position: relative !important;
+  box-sizing: content-box !important;
   flex: 0 0 auto;
-  width: 10px !important;
-  height: 10px !important;
-  min-width: 10px;
-  margin: 0 8px 0 0 !important;
-  border-radius: 50% !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-width: 0;
+  padding: 10px !important;
+  background-clip: content-box !important;
+  margin: 0 4px 0 0 !important;
+  border-radius: 0 !important;
   bottom: auto !important;
   left: auto !important;
   right: auto !important;
   transform: none !important;
+  /* ふつうのシート: 10px の丸 */
+  --gss-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12'/%3E%3C/svg%3E");
+  --gss-size: 10px;
+  --gss-outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 30 30'%3E%3Cg fill='rgba%280%2C0%2C0%2C.5%29' stroke='rgba%280%2C0%2C0%2C.5%29' stroke-width='5' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='12'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* 絵そのもの。::after が色付きの本体、::before がその下に敷く薄い黒のふち取り。
+   (filter の drop-shadow は mask より先に効いて切り抜かれてしまうので、ふち取りは
+   「少し大きく切り抜いた薄い黒」を下に重ねて作る。黄色・白のようなとても明るい色が、
+   白に近い背景に溶けないようにするため。そういう色の欄にだけ出す) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-color::before,
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-color::after {
+  content: "";
+  position: absolute;
+  /* 色の層もふち取りの層も、まったく同じ大きさの箱 (欄より 2px ずつ大きい) にして、
+     絵の中心が必ず重なるようにする。箱の大きさが違うと、ふち取りが片側にずれて見える */
+  inset: -2px;
+  -webkit-mask: var(--gss-mask) center / var(--gss-size) var(--gss-size) no-repeat;
+  mask: var(--gss-mask) center / var(--gss-size) var(--gss-size) no-repeat;
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-color::after {
+  background-color: inherit; /* 欄の色 (inline の background) をそのまま使う */
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-color::before {
+  /* ふち取りの層: 同じ絵を「線で縁取った」薄い黒の絵 (--gss-outline) を、背景として置く。
+     縁取りは線の太さで均等に広がるので、拡大して重ねるやり方のようなずれが出ない。
+     絵の周りに縁取りの余白 (3/24) を取ってあるので、絵の大きさを 30/24 倍にして、
+     色の層の絵と同じ中心・同じ縮尺で重ねる */
+  -webkit-mask: none;
+  mask: none;
+  background: var(--gss-outline) center / calc(var(--gss-size) * 1.25) calc(var(--gss-size) * 1.25) no-repeat;
+}
+/* ふち取りは、とても明るい色 (黄色と白) の欄にだけ出す。明るいかどうかは CSS では測れないので、
+   content.js が色を見て data-gss-light を付ける (色なし・暗い色には付かない) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-color:not([data-gss-light])::before {
+  display: none;
+}
+
+/* フォームのシート: 色のフォームアイコン (20px いっぱい) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption:has(> .docs-sheet-form-icon-container:not([style*="none"])) > .docs-sheet-tab-color {
+  --gss-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-2h2v2zm0-4H7v-2h2v2zm0-4H7V7h2v2zm8 8h-6v-2h6v2zm0-4h-6v-2h6v2zm0-4h-6V7h6v2z'/%3E%3C/svg%3E");
+  --gss-size: 20px;
+  --gss-outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 30 30'%3E%3Cg fill='rgba%280%2C0%2C0%2C.5%29' stroke='rgba%280%2C0%2C0%2C.5%29' stroke-width='3.4' stroke-linejoin='round'%3E%3Cpath d='M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-2h2v2zm0-4H7v-2h2v2zm0-4H7V7h2v2zm8 8h-6v-2h6v2zm0-4h-6v-2h6v2zm0-4h-6V7h6v2z'/%3E%3C/g%3E%3C/svg%3E");
+}
+/* 保護されたシート: 色の鍵アイコン (少し小さめ) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption:has(> .docs-sheet-lock-container:not([style*="none"])) > .docs-sheet-tab-color {
+  --gss-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z'/%3E%3C/svg%3E");
+  --gss-size: 16px;
+  --gss-outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 30 30'%3E%3Cg fill='rgba%280%2C0%2C0%2C.5%29' stroke='rgba%280%2C0%2C0%2C.5%29' stroke-width='3.6' stroke-linejoin='round'%3E%3Cpath d='M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z'/%3E%3C/g%3E%3C/svg%3E");
+}
+/* フォームで、しかも保護されているシート: フォームアイコンに小さな鍵を添える
+   (どちらも出しつつ、色の欄の大きさは他と同じ 20px のまま) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption:has(> .docs-sheet-form-icon-container:not([style*="none"])):has(> .docs-sheet-lock-container:not([style*="none"])) > .docs-sheet-tab-color {
+  --gss-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='white'/%3E%3Ccircle cx='17' cy='17' r='7.6' fill='black'/%3E%3C/mask%3E%3C/defs%3E%3Cpath mask='url%28%23m%29' d='M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-2h2v2zm0-4H7v-2h2v2zm0-4H7V7h2v2zm8 8h-6v-2h6v2zm0-4h-6v-2h6v2zm0-4h-6V7h6v2z'/%3E%3Cg transform='translate%289.4 9.4%29 scale%28.62%29'%3E%3Cpath d='M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z'/%3E%3C/g%3E%3C/svg%3E");
+  --gss-size: 20px;
+  --gss-outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 30 30'%3E%3Cg fill='rgba%280%2C0%2C0%2C.5%29' stroke='rgba%280%2C0%2C0%2C.5%29' stroke-width='3.4' stroke-linejoin='round'%3E%3Cpath d='M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-2h2v2zm0-4H7v-2h2v2zm0-4H7V7h2v2zm8 8h-6v-2h6v2zm0-4h-6v-2h6v2zm0-4h-6V7h6v2z'/%3E%3Cg transform='translate%289.4 9.4%29 scale%28.62%29'%3E%3Cpath d='M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* 色なし (透明) のシートの、フォーム・鍵のアイコンの色 */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption:has(> .docs-sheet-form-icon-container:not([style*="none"])) > .docs-sheet-tab-color[style*="transparent"] {
+  background-color: #5f6368 !important; /* 灰色 (鍵と同じ)。background の一括指定だと、欄自身の塗りを止めている background-clip まで戻ってしまうので、色だけ指定する */
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption:has(> .docs-sheet-lock-container:not([style*="none"])) > .docs-sheet-tab-color[style*="transparent"] {
+  background-color: #5f6368 !important; /* 鍵の灰色 (同上、色だけ指定) */
+}
+
+/* 本物のフォーム・鍵のアイコンは、色の欄に描いたので隠す
+   (Sheets のアイコンは 1 枚の大きな画像の一部を切り出す作りで、大きさや位置を触ると崩れる) */
+.gss-vertical #grid-bottom-bar .docs-sheet-form-icon-container:not([style*="none"]),
+.gss-vertical #grid-bottom-bar .docs-sheet-lock-container:not([style*="none"]) {
+  display: none !important;
+}
+
+/* 名前が長いときに、色の欄やアイコンが縮んで見切れないようにする
+   (縮んでよいのは名前だけ。名前は「…」で省略される) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab-caption > :not(.docs-sheet-tab-name) {
+  flex-shrink: 0;
+}
+
+/* コメントの印 (丸い吹き出しと件数): シート名の「右側」に出し、件数は吹き出しの「中」に入れる。
+   名前が長くて幅が足りないときは、名前の方が「…」で縮んで、印は一番右に残る
+   (名前は flex: 1 で余った幅を全部使うので、あとに置いた印は自然に右端に寄る)。
+   印は <g> 要素 (中に svg と text) で、Sheets は位置を絶対配置で決めているので、
+   縦配置ではふつうの部品として並べ直す。吹き出し (svg) と件数 (text) は、
+   グリッドの同じマスに重ねて、件数を真ん中に置く。
+   吹き出しの色は Sheets のままで、数字だけ黒にする (読みやすいように) */
+.gss-vertical #grid-bottom-bar .docs-sheet-comment-indicator-container {
+  order: 2 !important;
+  position: relative !important;
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin: 0 4px 0 6px !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  transform: none !important;
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-comment-indicator-container[style*="none"] {
+  display: none !important; /* コメントが無いシートは出さない */
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-comment-indicator,
+.gss-vertical #grid-bottom-bar .docs-sheet-comment-indicator-text {
+  grid-area: 1 / 1; /* 同じマスに重ねる */
+  position: static !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-comment-indicator {
+  width: 20px;
+  height: 20px;
+}
+.gss-vertical #grid-bottom-bar .docs-sheet-comment-indicator-text {
+  z-index: 1;
+  color: #000 !important;
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
 }
 
 /* シート同士の区切り線 (目立たない程度の薄さ)。一番上のシートの上には引かない */
@@ -229,7 +365,13 @@
  * ===================================================================== */
 
 /* サイドバーの右端にかぶせる細い帯。境界線をまたぐように 3px はみ出させる */
+/* 縦配置がオフのときは、つまみは出さない */
+.gss-resizer {
+  display: none;
+}
+
 .gss-vertical .gss-resizer {
+  display: block;
   position: absolute;
   top: 0;
   right: -3px;
@@ -303,4 +445,28 @@
 /* 自動で並び替えている間は、メニューを何度も開閉するのでちらつく。見えなくする */
 .gss-moving .goog-menu {
   opacity: 0 !important;
+}
+
+/* =====================================================================
+ * 縦配置 / 元の配置 の切り替えボタン (content.js の ensureToggleButton が作る)
+ * 縦配置のオン・オフどちらでも見える (html.gss-vertical の外にも効かせる)
+ * ===================================================================== */
+
+/* ボタンの大きさ・余白は、隣の「シートを追加」などと同じ入れ物の作りにして Sheets 本来の
+   スタイルに任せる (大きさを自前で決めると、元の配置に戻したときにレイアウトが崩れる)。
+   ここでは、アイコンの色とホバーの見た目だけ指定する */
+.gss-toggle-button {
+  cursor: pointer;
+}
+.gss-toggle-button .gss-toggle-icon {
+  display: flex;
+  color: #5f6368;
+  pointer-events: none; /* クリックはボタン本体で受ける */
+}
+.gss-toggle-button:hover .gss-toggle-icon,
+.gss-toggle-button:focus-visible .gss-toggle-icon {
+  color: #202124;
+}
+.gss-toggle-button:focus-visible {
+  outline: none;
 }
