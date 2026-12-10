@@ -165,6 +165,15 @@
   box-sizing: border-box;
 }
 
+/* 非表示のシートは出さない。Sheets は非表示のシートのタブに style="display: none" を
+   付けている。上の display: flex !important がそれを上書きして全部出してしまうので、
+   「none が付いているタブ」はもう一度 display: none に戻す (こちらの方が指定が強い) */
+.gss-vertical #grid-bottom-bar .docs-sheet-tab[style*="display: none"],
+.gss-vertical #grid-bottom-bar .docs-sheet-tab[style*="display:none"],
+.gss-vertical #grid-bottom-bar .docs-sheet-tab[aria-hidden="true"] {
+  display: none !important;
+}
+
 /* タブの中の入れ物も横いっぱいに伸ばし、中身を縦方向の中央にそろえる */
 .gss-vertical #grid-bottom-bar .docs-sheet-tab-outer-box,
 .gss-vertical #grid-bottom-bar .docs-sheet-tab-inner-box,
